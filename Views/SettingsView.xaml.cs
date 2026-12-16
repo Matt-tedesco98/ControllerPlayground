@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using System;
+using ControllerPlayground.Models;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -21,8 +22,10 @@ namespace ControllerPlayground.Views {
         private bool IsPowerFocused => ReferenceEquals(FocusManager.GetFocusedElement(SettingsRoot.XamlRoot), PowerButton);
 
         internal event Action<bool>? ExitConfirmationStateChanged;
-
         internal event Action? ExitConfirmed;
+
+        private PowerAction? _pendingPowerAction;
+        internal event Action<PowerAction>? PowerActionConfirmed;
         internal bool IsExitConfirmationOpen => ExitConfirmationLayer.Visibility == Visibility.Visible;
 
         private UIElement ActiveFocusRoot => ExitConfirmationLayer.Visibility == Visibility.Visible ? ExitConfirmationLayer : PowerPanel.Visibility == Visibility.Visible ? PowerPanel : SettingsRoot;
@@ -35,25 +38,34 @@ namespace ControllerPlayground.Views {
         internal void HandleControllerAction(ControllerAction action) {
             switch (action) {
                 case ControllerAction.Accept:
+                    var focused = FocusManager.GetFocusedElement(SettingsRoot.XamlRoot);
+                    // exit confirmation button
                     if (IsExitConfirmationOpen) {
-                        var focused = FocusManager.GetFocusedElement(
-                            SettingsRoot.XamlRoot);
-
                         if (ReferenceEquals(focused, CancelExitButton)) {
                             TryCancelExitConfirmation();
                         } else if (ReferenceEquals(focused, ConfirmExitButton)) {
-                            ExitConfirmed?.Invoke();
+                            if (_pendingPowerAction == PowerAction.ExitApplication) {
+                                ExitConfirmed?.Invoke();
+
+                            }
                         }
-
                         return;
                     }
-
-                    if (ReferenceEquals(FocusManager.GetFocusedElement(SettingsRoot.XamlRoot), ExitAppButton)) {
-                        ExitConfirmationLayer.Visibility = Visibility.Visible;
-                        ExitConfirmationStateChanged?.Invoke(true);
-                        FocusExitConfirmation();
+                    // individual power buttons
+                        if (ReferenceEquals(focused, SleepButton)) {
+                        OpenPowerConfirmation(PowerAction.Sleep);
+                        return;
+                    } else if (ReferenceEquals(focused, RestartButton)) {
+                        OpenPowerConfirmation(PowerAction.Restart);
+                        return;
+                    } else if (ReferenceEquals(focused, ShutdownButton)) {
+                        OpenPowerConfirmation(PowerAction.Shutdown);
+                        return;
+                    } else if (ReferenceEquals(focused, ExitAppButton)) {
+                        OpenPowerConfirmation(PowerAction.ExitApplication);
                         return;
                     }
+                    //opens power panel
                     if (IsPowerFocused) {
                         AudioPanel.Visibility = Visibility.Collapsed;
                         PowerPanel.Visibility = Visibility.Visible;
@@ -61,29 +73,29 @@ namespace ControllerPlayground.Views {
                         SleepButton.Focus(FocusState.Programmatic);
 
                     }
-
+                    // audio panel controls
                     if (IsAudioFocused && AudioService is AudioService audioService) {
                         try {
                             UpdateAudioDisplay(audioService);
-                        }catch (Exception ex) {
+                        } catch (Exception ex) {
                             AudioStatusText.Text = $"Audio unavailable: {ex.Message}";
                         }
                     }
-                    break;
+                break;
 
                 case ControllerAction.NavigateUp:
-                    FocusManager.TryMoveFocus(FocusNavigationDirection.Up,
-                        new FindNextElementOptions {
-                            SearchRoot = ActiveFocusRoot
-                        });
-                    break;
+                            FocusManager.TryMoveFocus(FocusNavigationDirection.Up,
+                                new FindNextElementOptions {
+                                    SearchRoot = ActiveFocusRoot
+                                });
+                break;
 
                 case ControllerAction.NavigateDown:
                     FocusManager.TryMoveFocus(FocusNavigationDirection.Down,
                         new FindNextElementOptions {
                             SearchRoot = ActiveFocusRoot
-                        });
-                    break;
+                    });
+                break;
 
                 case ControllerAction.NavigateLeft:
                     AdjustAudioVolume(-0.05f);
@@ -96,8 +108,8 @@ namespace ControllerPlayground.Views {
                 case ControllerAction.X:
                     ToggleAudioMute();
                     break;
-            }
-        }
+                }
+            } 
 
         internal void RestoreFocus() {
             AudioButton.Focus(FocusState.Programmatic);
@@ -157,9 +169,9 @@ namespace ControllerPlayground.Views {
         }
 
         internal void ResetPanels() {
-            ExitConfirmationLayer.Visibility = Visibility.Collapsed;
             PowerPanel.Visibility = Visibility.Collapsed;
             AudioPanel.Visibility = Visibility.Visible;
+            HideExitConfirmationSurface();
         }
 
         internal bool TryCancelExitConfirmation() {
@@ -178,6 +190,40 @@ namespace ControllerPlayground.Views {
 
         internal void HideExitConfirmationSurface() {
             ExitConfirmationLayer.Visibility = Visibility.Collapsed;
+            _pendingPowerAction = null;
+        }
+
+        private void OpenPowerConfirmation(PowerAction action) {
+            _pendingPowerAction = action;
+            UpdatePowerConfirmationText(action);
+            ExitConfirmationLayer.Visibility = Visibility.Visible;
+            ExitConfirmationStateChanged?.Invoke(true);
+            FocusExitConfirmation();
+        }
+
+        private void UpdatePowerConfirmationText(PowerAction action) {
+            switch (action) {
+                case PowerAction.Sleep:
+                    PowerConfirmationTitle.Text = "Put PC to Sleep?";
+                    PowerConfirmationDescription.Text = "This will put your PC to sleep.";
+                    ConfirmExitButton.Content = "Sleep";
+                    break;
+                case PowerAction.Restart:
+                    PowerConfirmationTitle.Text = "Restart PC?";
+                    PowerConfirmationDescription.Text = "This will restart your PC.";
+                    ConfirmExitButton.Content = "Restart";
+                    break;
+                case PowerAction.Shutdown:
+                    PowerConfirmationTitle.Text = "Shutdown PC?";
+                    PowerConfirmationDescription.Text = "This will shutdown your PC.";
+                    ConfirmExitButton.Content = "Shutdown";
+                    break;
+                case PowerAction.ExitApplication:
+                    PowerConfirmationTitle.Text = "Exit ControllerPlayground?";
+                    PowerConfirmationDescription.Text = "This will close ControllerPlayground, not Windows.";
+                    ConfirmExitButton.Content = "Exit";
+                    break;
+            }
         }
     }
 }
